@@ -7,7 +7,9 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='6' width='10' height='8' rx='2' fill='%234A6FA5'/%3E%3Crect x='17' y='6' width='11' height='8' rx='2' fill='%237A5CA0'/%3E%3Crect x='4' y='18' width='17' height='8' rx='2' fill='%2355939F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- 本文はすべて Noto Sans JP。Inter は欧文だけ別に組んでいた頃の名残なので、
+     読み込みからは外してある(指定の並びには手元にある場合の控えとして残している) -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>:root{
   --bg:#FFFFFF;
   --panel:#FFFFFF;
@@ -1436,10 +1438,10 @@ body.dark #syncAlert:hover{background:#47332A}
 .histList .more{color:var(--faint);list-style:none;margin-left:-14px}
 /* ようこそ画面。最初に目に入る画面なので、中央寄せで大きめに */
 /* .modal h2 の方が詳細度が高いので、h2 を含めて上書きしないと級数が効かない */
-/* 製品名なので、和文が混ざる本文とは切り離して Inter で組む。
+/* 本文と同じ Noto Sans JP で組む。
    字面を締めるため字間を詰め、大きい級数でも軽く見えないよう太さを上げてある */
 .modal h2.wcTitle{font-size:29px;text-align:center;margin:10px 0 16px;
-  font-family:Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.025em;
+  font-weight:700;letter-spacing:-.025em;
   display:flex;align-items:center;justify-content:center;gap:11px}
 /* アイコンは文字に合わせて拡縮させる(級数を変えたときに置き直さなくて済むように) */
 .wcIcon{width:1.15em;height:1.15em;flex:0 0 auto}
@@ -3113,7 +3115,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.07-a595b33";
+const APP_VERSION = "2026.08.10-8f87408";
 const LS_KEY = "aa_productionboard_data_v1"; /* 旧2ツールとは別のキー。同じブラウザで併用しても混ざらない */
 let _saveTimer = null;
 function nowHM(){ const d=new Date(); return `${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; }
