@@ -643,11 +643,15 @@ table.assets .phase-chip{margin-right:7px;vertical-align:1px}
 .pjRow{display:flex;align-items:center;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line2);font-size:12.5px}
 .pjRow:last-child{border-bottom:0}
 .pjRow.here{background:var(--hover)}
-.pjName{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px}
+.pjName{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px;
+  color:var(--text);text-decoration:none}
+a.pjName:hover{text-decoration:underline}
 .pjTag{flex:none;font-size:9.5px;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1px 7px}
 .pjTag.now{color:var(--bg);background:var(--text);border-color:var(--text)}
 .pjMeta{margin-left:auto;flex:none;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pjRow .btn{flex:none;font-size:10.5px;padding:2px 10px;height:auto;line-height:1.7;border-radius:4px}
+/* 「開く」はボタンではなくリンク(ポップアップ扱いでブロックされないように)。見た目はボタンに寄せる */
+a.btn.pjOpen{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .pjRow .pjDel{padding:2px 7px;color:var(--faint)}
 .pjRow .pjDel:hover{color:var(--imp)}
 .cat-chip{display:inline-block;font-size:9.5px;padding:2px 8px;border-radius:99px;color:#fff;letter-spacing:.04em;white-space:nowrap}
@@ -2643,10 +2647,10 @@ body.locked #view-gantt .phToggle{cursor:pointer}
 <div class="overlay" id="projOverlay">
   <div class="modal" style="width:min(620px,94vw)">
     <h2>プロジェクト一覧</h2>
-    <p class="syncLead">このパソコンで<b>一度でも開いた</b>プロジェクトが、新しい順に並びます。<br>選ぶと<b>新しいタブ</b>で開くので、複数の案件を同時に開いたままにできます。</p>
+    <p class="syncLead">このパソコンで<b>一度でも開いた</b>プロジェクトが、新しい順に並びます。<br>名前を押すとこのタブで、「別のタブで開く」を押すと新しいタブで開きます。</p>
     <div id="projList"></div>
     <div class="mFoot">
-      <button class="btn" type="button" id="projNew">新しいプロジェクトを作る</button>
+      <a class="btn pjOpen" id="projNew" href="#" target="_blank" rel="noopener">新しいプロジェクトを作る</a>
       <div class="spacer"></div>
       <button class="btn solid" type="button" onclick="document.getElementById('projOverlay').classList.remove('open')">閉じる</button>
     </div>
@@ -3141,7 +3145,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.26-db5b488";
+const APP_VERSION = "2026.08.26-16c60d7";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -3227,7 +3231,9 @@ function slotUrl(id){
   u.hash = "";
   return u.toString();
 }
-function openSlot(id){ window.open(slotUrl(id), "_blank"); }
+/* 別のタブで開くのは <a target="_blank"> で行う。
+   window.open() はポップアップと見なされて黙ってブロックされることがあり、
+   実際に「他のプロジェクトが開けない」状態になった */
 function checkUnsaved(){
   if(document.querySelector(".overlay.open")) return;   /* 編集中は判定しない */
   if(_saveTimer || _syncTimer) return;                  /* 保存・送信の予定があるなら待つ */
@@ -7066,6 +7072,7 @@ async function openHistModal(){
 /* ---------- プロジェクト一覧 ---------- */
 function openProjectsModal(){
   touchProject(true);   /* 今のプロジェクトの名前と件数を最新にしてから並べる */
+  refreshProjNewLink();
   renderProjectList();
   $("projOverlay").classList.add("open");
 }
@@ -7082,14 +7089,15 @@ function renderProjectList(){
   box.innerHTML = list.map(pj=>{
     const here = (pj.id||"") === SLOT;
     return `<div class="pjRow${here?" here":""}">
-      <span class="pjName">${esc(pj.name || "(名称未設定)")}</span>
+      ${here
+        ? `<span class="pjName">${esc(pj.name || "(名称未設定)")}</span>`
+        : `<a class="pjName" href="${esc(slotUrl(pj.id||""))}" title="このタブで開きます">${esc(pj.name || "(名称未設定)")}</a>`}
       ${pj.shared?`<span class="pjTag">共有</span>`:""}
       ${here?`<span class="pjTag now">このタブ</span>`:""}
       <span class="pjMeta">${pj.n||0}件 ・ ${fmtAt(pj.at)}</span>
-      ${here?"":`<button class="btn" type="button" data-open="${esc(pj.id||"")}">開く</button>`}
+      ${here?"":`<a class="btn pjOpen" href="${esc(slotUrl(pj.id||""))}" target="_blank" rel="noopener" title="新しいタブで開きます(今のタブはそのまま)">別のタブで開く</a>`}
       <button class="btn pjDel" type="button" data-del="${esc(pj.id||"")}" title="一覧から消します。中身は消えません">×</button>
     </div>`;}).join("");
-  box.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openSlot(b.dataset.open));
   box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{
     const id = b.dataset.del;
     /* 台帳から外すだけ。保存してある中身には触らない(URLを知っていれば開き直せる) */
@@ -7098,12 +7106,12 @@ function renderProjectList(){
     renderProjectList();
   });
 }
-$("projNew").onclick = ()=>{
-  const id = newSlotId();
-  saveProjects(loadProjects().concat([{id, name:"", at:new Date().toISOString(), n:0, shared:false}]));
-  openSlot(id);
-  renderProjectList();
-};
+/* 「新しいプロジェクト」もリンクにする。開いた先が起動時に自分を台帳へ登録するので、
+   こちら側で先に登録しておく必要はない */
+function refreshProjNewLink(){
+  const a = $("projNew");
+  if(a) a.href = slotUrl(newSlotId());
+}
 function openBackupModal(){
   renderLocalBackups();
   $("syHist").innerHTML = syncEnabled()
