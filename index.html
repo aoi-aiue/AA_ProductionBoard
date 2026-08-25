@@ -2643,7 +2643,7 @@ body.locked #view-gantt .phToggle{cursor:pointer}
 <div class="overlay" id="projOverlay">
   <div class="modal" style="width:min(620px,94vw)">
     <h2>プロジェクト一覧</h2>
-    <p class="syncLead">このパソコンにあるプロジェクトです。選ぶと<b>新しいタブ</b>で開くので、複数の案件を同時に開いたままにできます。</p>
+    <p class="syncLead">このパソコンで<b>一度でも開いた</b>プロジェクトが、新しい順に並びます。<br>選ぶと<b>新しいタブ</b>で開くので、複数の案件を同時に開いたままにできます。</p>
     <div id="projList"></div>
     <div class="mFoot">
       <button class="btn" type="button" id="projNew">新しいプロジェクトを作る</button>
@@ -3141,7 +3141,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.26-7245b76";
+const APP_VERSION = "2026.08.26-db5b488";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -3212,6 +3212,7 @@ function touchProject(force){
   const nm = state.project || "";
   if(!force && me && me.name === nm && now - _touchAt < 60000) return;
   _touchAt = now;
+  /* at は「最後に開いた/更新した時刻」。一覧はこれの新しい順に並ぶので、履歴として読める */
   const entry = {id: SLOT, name: nm, at: new Date().toISOString(),
                  n: (state.tasks||[]).length, shared: !!loadSyncConfig()};
   if(me) Object.assign(me, entry);
@@ -8465,6 +8466,9 @@ applyScriptWidth();
 bindScriptResize();
 renderScriptPane();
 renderAll();
+/* 開いた時点で台帳に載せる。保存のときだけだと「開いただけのプロジェクト」が一覧に出ず、
+   URLを覚えていないと二度と辿り着けなくなる */
+touchProject(true);
 /* Webフォントが届く前に文字幅を測ると、バーやマイルストーンの「中に名前が入るか」の判定が
    別のフォントの幅で決まってしまう。読み込みが終わったら一度だけ描き直す
    (取り消し履歴を汚さないよう _histLock を立てる) */
