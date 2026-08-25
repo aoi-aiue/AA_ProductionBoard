@@ -639,6 +639,17 @@ body.dark table.assets tr.st3 .avNames{color:#1A1D21}
   white-space:nowrap;font-weight:500;flex:none}
 /* シーン別は表なので、文字のすぐ後ろに置くと詰まって見える */
 table.assets .phase-chip{margin-right:7px;vertical-align:1px}
+/* プロジェクト一覧の行 */
+.pjRow{display:flex;align-items:center;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line2);font-size:12.5px}
+.pjRow:last-child{border-bottom:0}
+.pjRow.here{background:var(--hover)}
+.pjName{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px}
+.pjTag{flex:none;font-size:9.5px;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1px 7px}
+.pjTag.now{color:var(--bg);background:var(--text);border-color:var(--text)}
+.pjMeta{margin-left:auto;flex:none;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pjRow .btn{flex:none;font-size:10.5px;padding:2px 10px;height:auto;line-height:1.7;border-radius:4px}
+.pjRow .pjDel{padding:2px 7px;color:var(--faint)}
+.pjRow .pjDel:hover{color:var(--imp)}
 .cat-chip{display:inline-block;font-size:9.5px;padding:2px 8px;border-radius:99px;color:#fff;letter-spacing:.04em;white-space:nowrap}
 body.dark .cat-chip{color:#14181E}
 .status-label{font-size:11px;color:var(--muted);margin-left:8px}
@@ -2192,6 +2203,7 @@ body.locked #view-gantt .phToggle{cursor:pointer}
   <div class="menuGroup" id="openGroup">
     <button class="btn" id="openMenuBtn" title="新規作成・読み込み・保存">ファイル ▾</button>
     <div class="menuPanel" id="openMenuPanel">
+      <button class="btn" onclick="openProjectsModal()" title="このパソコンにあるプロジェクトを一覧します。別のタブで開けます">プロジェクト一覧…</button>
       <button class="btn" onclick="newBoard()" title="現在の内容を消去して、新しい白紙のボードから始めます">新規作成</button>
       <div class="mpSep"></div>
       <button class="btn" id="miShareNew" onclick="openSyncModal('new')" title="いまのプロジェクトを、他の人と一緒に編集できるようにします">共有を開始…</button>
@@ -2627,6 +2639,20 @@ body.locked #view-gantt .phToggle{cursor:pointer}
     </div>
   </div>
 </div>
+<!-- プロジェクト一覧。別のプロジェクトは「新しいタブ」で開く(同時に開いたまま扱えるように) -->
+<div class="overlay" id="projOverlay">
+  <div class="modal" style="width:min(620px,94vw)">
+    <h2>プロジェクト一覧</h2>
+    <p class="syncLead">このパソコンにあるプロジェクトです。選ぶと<b>新しいタブ</b>で開くので、複数の案件を同時に開いたままにできます。</p>
+    <div id="projList"></div>
+    <div class="mFoot">
+      <button class="btn" type="button" id="projNew">新しいプロジェクトを作る</button>
+      <div class="spacer"></div>
+      <button class="btn solid" type="button" onclick="document.getElementById('projOverlay').classList.remove('open')">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="backupOverlay">
   <div class="modal" style="width:min(620px,94vw)">
     <h2>自動バックアップ</h2>
@@ -3115,8 +3141,22 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.10-8f87408";
-const LS_KEY = "aa_productionboard_data_v1"; /* 旧2ツールとは別のキー。同じブラウザで併用しても混ざらない */
+const APP_VERSION = "2026.08.26-7245b76";
+/* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
+   URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
+   こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
+   ?p が無いURLは今まで通りの保存先を使う(既存のデータはそのまま残る) */
+const SLOT = (()=>{
+  try{
+    const v = new URLSearchParams(location.search).get("p") || "";
+    /* 保存キーに混ぜるので、素性の分かる文字だけ通す */
+    return v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+  }catch(e){ return ""; }
+})();
+const slotKey = base => SLOT ? base + ":" + SLOT : base;
+/* プロジェクトの一覧。ここだけは区画で分けない(全区画で共有する台帳) */
+const PROJ_KEY = "aa_productionboard_projects_v1";
+const LS_KEY = slotKey("aa_productionboard_data_v1"); /* 旧2ツールとは別のキー。同じブラウザで併用しても混ざらない */
 let _saveTimer = null;
 function nowHM(){ const d=new Date(); return `${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; }
 function persist(){
@@ -3150,7 +3190,43 @@ function persist(){
    ユーザーの操作を妨げないよう、画面には出さない(開発中に気づくための仕掛け) */
 let _lastSavedJson = "";
 let _leakWarned = "";
-function noteSaved(json){ _lastSavedJson = json; }
+function noteSaved(json){ _lastSavedJson = json; touchProject(); }
+
+/* ================= プロジェクトの台帳 =================
+   どの区画にどんな名前のプロジェクトが入っているかを1か所にまとめておく。
+   これが無いと「?p=xxx を覚えている人しか開けない」ことになる。
+   中身は名前と更新時刻だけなので、区画がいくつ増えても容量はほとんど食わない */
+function loadProjects(){
+  try{ const a = JSON.parse(localStorage.getItem(PROJ_KEY) || "[]"); return Array.isArray(a) ? a : []; }
+  catch(e){ return []; }
+}
+function saveProjects(list){
+  try{ localStorage.setItem(PROJ_KEY, JSON.stringify(list)); }catch(e){}
+}
+let _touchAt = 0;
+/* 保存のたびに呼ばれるので、書き込みは1分に1回までに抑える(名前が変わったときは即座に反映) */
+function touchProject(force){
+  const now = Date.now();
+  const list = loadProjects();
+  const me = list.find(x => (x.id||"") === SLOT);
+  const nm = state.project || "";
+  if(!force && me && me.name === nm && now - _touchAt < 60000) return;
+  _touchAt = now;
+  const entry = {id: SLOT, name: nm, at: new Date().toISOString(),
+                 n: (state.tasks||[]).length, shared: !!loadSyncConfig()};
+  if(me) Object.assign(me, entry);
+  else list.push(entry);
+  saveProjects(list);
+}
+/* 区画の名前(URLに載る識別子)。人が読める必要は無いので短い乱数でよい */
+function newSlotId(){ return Math.random().toString(36).slice(2, 8); }
+function slotUrl(id){
+  const u = new URL(location.href);
+  u.search = id ? "?p=" + encodeURIComponent(id) : "";
+  u.hash = "";
+  return u.toString();
+}
+function openSlot(id){ window.open(slotUrl(id), "_blank"); }
 function checkUnsaved(){
   if(document.querySelector(".overlay.open")) return;   /* 編集中は判定しない */
   if(_saveTimer || _syncTimer) return;                  /* 保存・送信の予定があるなら待つ */
@@ -3296,7 +3372,7 @@ function openKeysModal(){
      1. 空で上書きしそうなときは止める(下の guardEmptyOverwrite)
      2. サーバーに直前の状態を1つ残す(/boards/{ID}/prev)
      3. この端末にも直近3つを残す(localStorage) */
-const BACKUP_KEY = "aa_productionboard_backups_v1";
+const BACKUP_KEY = slotKey("aa_productionboard_backups_v1");
 const BACKUP_KEEP = 3;
 
 /* いまの内容と、戻そうとしている内容の差。総数より「何が変わるか」が知りたいので、
@@ -3471,7 +3547,7 @@ function guardEmptyOverwrite(remote){
    - **同期はあくまで上乗せ**。設定が無ければ今まで通りローカルだけで完結して動く
    - 段階1では受信(購読)はしない。起動時に1回引くだけ
    ===================================================================== */
-const SYNC_KEY = "aa_productionboard_sync_v1";
+const SYNC_KEY = slotKey("aa_productionboard_sync_v1");
 /* プロジェクトの置き場所。ここに全プロジェクトが「プロジェクトIDごと」に並ぶ。
    IDが違えば互いに見えないので、いくつ作っても混ざらない。
    中身はパスワードで暗号化してから送るので、この住所が公開されても読まれることはない。
@@ -6986,6 +7062,47 @@ async function openHistModal(){
   }
   box.innerHTML = rows.length ? rows.join("") : `<div class="hint">差分が見つかりませんでした。</div>`;
 }
+/* ---------- プロジェクト一覧 ---------- */
+function openProjectsModal(){
+  touchProject(true);   /* 今のプロジェクトの名前と件数を最新にしてから並べる */
+  renderProjectList();
+  $("projOverlay").classList.add("open");
+}
+function renderProjectList(){
+  const box = $("projList");
+  const list = loadProjects().slice().sort((a,b)=>(b.at||"")<(a.at||"")?-1:1);
+  if(!list.length){ box.innerHTML = `<div class="hint">まだありません。</div>`; return; }
+  const fmtAt = iso => {
+    const d = new Date(iso);
+    if(isNaN(d)) return "";
+    const wd = ["日","月","火","水","木","金","土"][d.getDay()];
+    return `${d.getMonth()+1}/${d.getDate()}(${wd}) ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+  };
+  box.innerHTML = list.map(pj=>{
+    const here = (pj.id||"") === SLOT;
+    return `<div class="pjRow${here?" here":""}">
+      <span class="pjName">${esc(pj.name || "(名称未設定)")}</span>
+      ${pj.shared?`<span class="pjTag">共有</span>`:""}
+      ${here?`<span class="pjTag now">このタブ</span>`:""}
+      <span class="pjMeta">${pj.n||0}件 ・ ${fmtAt(pj.at)}</span>
+      ${here?"":`<button class="btn" type="button" data-open="${esc(pj.id||"")}">開く</button>`}
+      <button class="btn pjDel" type="button" data-del="${esc(pj.id||"")}" title="一覧から消します。中身は消えません">×</button>
+    </div>`;}).join("");
+  box.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openSlot(b.dataset.open));
+  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{
+    const id = b.dataset.del;
+    /* 台帳から外すだけ。保存してある中身には触らない(URLを知っていれば開き直せる) */
+    if(!confirm("一覧から外します。\n\n中身は消えません(同じURLを開けば元通りです)。\nよろしいですか?")) return;
+    saveProjects(loadProjects().filter(x=>(x.id||"")!==id));
+    renderProjectList();
+  });
+}
+$("projNew").onclick = ()=>{
+  const id = newSlotId();
+  saveProjects(loadProjects().concat([{id, name:"", at:new Date().toISOString(), n:0, shared:false}]));
+  openSlot(id);
+  renderProjectList();
+};
 function openBackupModal(){
   renderLocalBackups();
   $("syHist").innerHTML = syncEnabled()
