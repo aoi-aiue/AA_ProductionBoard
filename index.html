@@ -3145,7 +3145,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.26-16c60d7";
+const APP_VERSION = "2026.08.26-c21ff80";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -3776,7 +3776,7 @@ async function syncPull(opts){
     }
     let box;
     try{ box = await decryptJSON(cur, _syncKey); }
-    catch(e){ setSyncStatus("⚠ パスワードが違います"); if(!silent) alert("パスワードが違うため、このプロジェクトを開けませんでした。"); return false; }
+    catch(e){ setSyncStatus("⚠ パスワードが違います"); if(!silent) alert("パスワードが違うため、このプロジェクトを開けませんでした。"); return "badpass"; }
     /* 新形式は {by, state}。by を平文で置いていた頃のデータもそのまま読めるようにしておく */
     const remote = box && box.state ? box.state : box;
     const byName = (box && box.by) || cur.by || "";
@@ -3786,7 +3786,7 @@ async function syncPull(opts){
     if((opts && opts.quiet) || localEmpty){ /* 自動受信・手元が空なら黙って反映する */ }
     else if(!silent && !confirm(`共有プロジェクトを読み込みます。\n\n${label}${cur.at ? new Date(cur.at).toLocaleString() : ""} に更新\n\nいまの内容との差: ${diffText(state, remote)}\n\n今このブラウザで開いている内容は置き換わります。よろしいですか?`)){
       setSyncStatus("");
-      return false;
+      return "cancel";   /* 「読めなかった」ではなく「本人がやめた」。呼び出し側で区別する */
     }
     adoptState(remote);
     applyEditModeFromState();   /* 読み込み直後は必ずロック(他の人の内容をいきなり動かさないように) */
@@ -7382,6 +7382,13 @@ $("sySave").onclick = async ()=>{
   if(!boardId){ alert("プロジェクトIDを入れてください。"); return; }
   if(password.length < SY_PASS_MIN){ alert(`パスワードは${SY_PASS_MIN}文字以上にしてください。`); return; }
   const cfg = {url, boardId, name:(loadSyncConfig()||{}).name||"", remember:$("syRemember").checked, password};
+  /* 別のプロジェクトへ繋ぎ替えるときは、**先に今の接続を畳む**。
+     畳まずに鍵だけ差し替えると、古いボードから届いた更新を新しい鍵で復号しようとして
+     壊れ、参加者一覧にも自分が残り続ける(「他のプロジェクトが開けない」原因だった) */
+  /* パスワードは「端末に覚えさせる」を選んでいないと保存側に入っていないので、
+     いま手元にあるものを足しておく。これが無いと繋ぎ直せない */
+  const prevCfg = syncEnabled() ? {...(loadSyncConfig()||{}), password: _syncPassword} : null;
+  if(syncEnabled()){ presenceLeave(); stopPresence(); stopSyncStream(); }
   saveSyncConfig(cfg);
   syncCfg = cfg;
   _syncPassword = password;
@@ -7393,10 +7400,27 @@ $("sySave").onclick = async ()=>{
     /* 参加するときは読むだけ。ここで書き込むと、読めなかった場合に
        自分の(空の)内容で相手のプロジェクトを消してしまう */
     const got = await syncPull({});
-    if(!got){
-      setSyncStatus("⚠ 開けませんでした", true);
-      alert("そのプロジェクトを開けませんでした。\n\nプロジェクトIDとパスワードを確認してください。\n(まだ何も入っていないプロジェクトの可能性もあります)");
-      openSyncModal();
+    if(got !== true){
+      /* 繋ぎ替えに失敗した(またはやめた)。**元のプロジェクトに戻す**。
+         戻さないと、設定だけ新しいボードを指したまま何にも繋がっていない状態になる */
+      if(prevCfg && prevCfg.password){
+        saveSyncConfig(prevCfg);
+        syncCfg = prevCfg;
+        _syncPassword = prevCfg.password;
+        _syncKey = await deriveSyncKey(prevCfg.password, prevCfg.boardId);
+        startSyncStream(); startPresence(); syncMenuState();
+        setSyncStatus(got === "cancel" ? "元のプロジェクトのままです" : "⚠ 開けませんでした", got !== "cancel");
+      }else{
+        setSyncStatus(got === "cancel" ? "" : "⚠ 開けませんでした", got !== "cancel");
+      }
+      /* やめただけのときに「IDかパスワードが違う」と出すのは誤解を招く。
+         パスワード違いは syncPull が既に具体的に伝えているので、重ねて出さない */
+      if(got !== "cancel"){
+        if(got !== "badpass"){
+          alert("そのプロジェクトを開けませんでした。\n\nプロジェクトIDとパスワードを確認してください。\n(まだ何も入っていないプロジェクトの可能性もあります)");
+        }
+        openSyncModal();
+      }
       return;
     }
   }else{
