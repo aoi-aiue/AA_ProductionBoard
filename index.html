@@ -2771,6 +2771,8 @@ body.locked #view-gantt .phToggle{cursor:pointer}
         <input type="password" id="syPass" placeholder="6文字以上" autocomplete="off">
       </div>
       <label class="chk"><input type="checkbox" id="syRemember"><span>プロジェクトIDとパスワードを保存する</span></label>
+      <!-- 保存するとこのブラウザにそのまま残る。共用の機械で選ばれると、その機械を使う人に読まれる -->
+      <div class="fHint" style="margin:2px 0 8px 24px">このブラウザにそのまま保存されます。共用のパソコンでは使わないでください</div>
       <details class="syncAdv">
         <summary>詳しい設定(通常は不要)</summary>
         <div class="field" style="margin:10px 0 0">
@@ -2897,8 +2899,8 @@ function avatarStack(members, opts){
   const alt = withTitle ? "" : ` alt=""`;
   return `<span class="${cls}">`
     + members.slice(0, max).map(m => m.icon
-        ? `<img src="${m.icon}"${ttl(m)}${alt}>`
-        : `<span class="cdot" style="background:${m.color}"${ttl(m)}></span>`).join("")
+        ? `<img src="${escAttr(m.icon)}"${ttl(m)}${alt}>`
+        : `<span class="cdot" style="background:${escAttr(m.color)}"${ttl(m)}></span>`).join("")
     + (members.length > max ? `<span class="more">+${members.length - max}</span>` : "")
     + `</span>`;
 }
@@ -3125,6 +3127,31 @@ const $ = id => document.getElementById(id);
 const uid = p => p + Math.random().toString(36).slice(2,8);
 const cat = id => state.cats.find(c=>c.id===id) || state.cats[state.cats.length-1] || {id:"other",name:"その他",color:"var(--cat-other)"};
 const esc = s => (s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* ================= 外から届いた値を表示に埋め込むための守り =================
+   共有相手や読み込んだファイルが細工した値を持っていると、HTMLの属性から抜け出して
+   表示した人のブラウザで任意のコードが動く(実際に再現した)。
+   同じブラウザには他のプロジェクトの中身や保存したパスワードもあるので、被害が広がる。
+   ・escAttr … 属性に入れる値は必ずこれを通す(正しい値は何も変わらない)
+   ・safeColor / safeImg … 読み込み時に形を確かめ、想定外のものは捨てる
+   function 宣言にしてあるのは、巻き上げでどの位置(ガントのIIFEの中を含む)からでも使えるようにするため */
+function escAttr(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+/* 色は #16進 と var(--名前) だけ。それ以外(; や url( を含むもの)は、
+   属性から抜け出せなくても外部へ通信させる細工ができるので通さない */
+function safeColor(v, fallback){
+  const t = String(v == null ? "" : v).trim();
+  if(/^#[0-9a-fA-F]{3,8}$/.test(t) || /^var\(--[a-z0-9-]+\)$/.test(t)) return t;
+  return fallback;
+}
+/* 画像は、このツールが作る data URL(png/jpeg/gif/webp)と、同じ場所に置いた画像ファイルだけ。
+   外部のURLを通すと、表示した人の接続元が相手のサーバーに知られてしまう */
+function safeImg(v){
+  const t = String(v == null ? "" : v);
+  if(/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(t)) return true;
+  if(/^[A-Za-z0-9_\-.\/]+\.(png|jpe?g|gif|webp)$/i.test(t) && !t.includes("..") && !t.startsWith("/")) return true;
+  return false;
+}
 /* 横軸の分類の呼び方: 物語ベースなら「シーン」、そうでない案件は「エリア」。データ構造(state.scenes)は共通で呼称だけ変える */
 function unitName(){ return state.ui && state.ui.unit==="area" ? "エリア" : "シーン"; }
 function unitPre(){ return state.ui && state.ui.unit==="area" ? "A" : "S"; }
@@ -3145,7 +3172,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.08.26-c21ff80";
+const APP_VERSION = "2026.09.11-10bda76";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -4001,8 +4028,8 @@ function renderPresence(){
     if(!slot) return;
     const list = byView[tab.dataset.view] || [];
     slot.innerHTML = list.slice(0,3).map(m=>
-      m && m.icon ? `<img class="pzAv" src="${m.icon}" alt="">`
-      : m ? `<span class="pzAv pzDot" style="background:${m.color}">${esc(m.name.slice(0,1))}</span>`
+      m && m.icon ? `<img class="pzAv" src="${escAttr(m.icon)}" alt="">`
+      : m ? `<span class="pzAv pzDot" style="background:${escAttr(m.color)}">${esc(m.name.slice(0,1))}</span>`
       : `<span class="pzAv pzUnknown">?</span>`).join("")
       + (list.length>3 ? `<span class="pzAv pzMore">+${list.length-3}</span>` : "");
   });
@@ -4011,8 +4038,8 @@ function renderPresence(){
     const tip = (m ? m.name : "名前未設定の人") + (vn ? ` — ${vn}` : "");
     if(!m) return `<span class="pzAv pzUnknown" title="${esc(tip)}">?</span>`;
     return m.icon
-      ? `<img class="pzAv" src="${m.icon}" title="${esc(tip)}" alt="">`
-      : `<span class="pzAv pzDot" style="background:${m.color}" title="${esc(tip)}">${esc(m.name.slice(0,1))}</span>`;
+      ? `<img class="pzAv" src="${escAttr(m.icon)}" title="${esc(tip)}" alt="">`
+      : `<span class="pzAv pzDot" style="background:${escAttr(m.color)}" title="${esc(tip)}">${esc(m.name.slice(0,1))}</span>`;
   }).join("");
 }
 /* 古くなった人を消すために定期的に描き直す */
@@ -4111,10 +4138,10 @@ function renderCursors(){
       el.className = "rcur";
       const col = c.m ? c.m.color : "#8A9099";
       const nm = c.m ? esc(c.m.name) : "?";
-      const av = c.m && c.m.icon ? `<img src="${c.m.icon}" alt="">` : "";
+      const av = c.m && c.m.icon ? `<img src="${escAttr(c.m.icon)}" alt="">` : "";
       el.innerHTML = `<svg viewBox="0 0 12 18" width="14" height="20"><path d="M1 1l9.5 8.5-4.2.5 2.4 5.2-2 .9-2.4-5.3-3.3 3z"
           fill="${col}" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/></svg>
-        <span class="rcurName" style="background:${col}">${av}${nm}</span>`;
+        <span class="rcurName" style="background:${escAttr(col)}">${av}${nm}</span>`;
       _curLayer.appendChild(el);
       sm = _curSmooth[c.cid] = {x:c.x, y:c.y, el};
     }
@@ -4177,6 +4204,15 @@ function normalizeState(){
   state.fmt = FMT_VERSION;   /* 保存されるものには必ず版を入れる */
   if(!state.members) state.members = [];
   if(!state.cats || !state.cats.length) state.cats = DEFAULT_CATS.map(c=>({...c}));
+  /* 共有相手やファイルから届いた色・画像は、ここで形を確かめてから使う。
+     どの読み込み経路(起動時・共有の受信・ファイル読み込み)もこの関数を通る */
+  state.members.forEach(m=>{
+    if(!m) return;
+    m.color = safeColor(m.color, PALETTE[0]);
+    if(m.icon != null && m.icon !== "" && !safeImg(m.icon)) delete m.icon;
+  });
+  state.cats.forEach(c=>{ if(c) c.color = safeColor(c.color, "var(--cat-other)"); });
+  if(state.headerImg != null && state.headerImg !== "" && !safeImg(state.headerImg)) state.headerImg = null;
   if(!state.ui) state.ui = {};
   if(!state.ui.nameW) state.ui.nameW = 320;
   if(!state.ui.memW) state.ui.memW = 104;
@@ -4382,7 +4418,7 @@ function renderMatrix(){
     /* 節目はそのカテゴリの先頭に置く。日付の目印なので、優先度の高い期間タスクより上のほうが読みやすい */
     const items = sorted.filter(a=>a.isMs).concat(sorted.filter(a=>!a.isMs));
     const pt = items.reduce((t,a)=>t+SIZE_PT[a.size],0);
-    h += `<div class="mx-cat" data-cid="${c.id}" style="--cc:${c.color}"><div class="mx-cat-in">${esc(c.name)}</div><span class="n">${items.length}件</span></div>`;
+    h += `<div class="mx-cat" data-cid="${c.id}" style="--cc:${escAttr(c.color)}"><div class="mx-cat-in">${esc(c.name)}</div><span class="n">${items.length}件</span></div>`;
     items.forEach(a=>{
       const stCls = ` st${a.stage}`; /* 未着手=st0(無地)/制作中=st1/実装完了=st2/完了=st3の順にグレーが濃くなる(色相は使わない) */
       const ms = membersOf(a);
@@ -4399,7 +4435,7 @@ function renderMatrix(){
           ? (!prev?`<div class="h l" data-aid="${a.id}" data-i="${i}" data-edge="l"></div>`:"") +
             (!next?`<div class="h r" data-aid="${a.id}" data-i="${i}" data-edge="r"></div>`:"")
           : "";
-        h += `<div class="mx-cell${cls}${stCls}" data-aid="${a.id}" data-si="${i}" onclick="toggleCell('${a.id}','${s.id}',event)" title="${esc(a.name)} × ${esc(s.name)}"><div class="bar" style="background:${cat(a.cat).color}"></div>${handles}</div>`;
+        h += `<div class="mx-cell${cls}${stCls}" data-aid="${a.id}" data-si="${i}" onclick="toggleCell('${a.id}','${s.id}',event)" title="${esc(a.name)} × ${esc(s.name)}"><div class="bar" style="background:${escAttr(cat(a.cat).color)}"></div>${handles}</div>`;
       });
     });
     h += `<div class="mx-ghost" data-cid="${c.id}" onclick="openAssetModal(null,'${c.id}')"><div class="mx-ghost-in">＋ タスクを追加</div></div>`;
@@ -4901,8 +4937,8 @@ function renderMemberFilter(){
     + `<span class="mfCnt">${state.tasks.filter(t=> id===NOASG_KEY ? (t.noAsg||!(t.memberIds||[]).length) : (t.memberIds||[]).includes(id)).length}</span></label>`;
   panel.innerHTML =
     state.members.map(m=>row(m.id, m.name, m.icon
-      ? `<img class="mfAv" src="${m.icon}" alt="">`
-      : `<span class="cdot" style="background:${m.color}"></span>`)).join("")
+      ? `<img class="mfAv" src="${escAttr(m.icon)}" alt="">`
+      : `<span class="cdot" style="background:${escAttr(m.color)}"></span>`)).join("")
     + row(NOASG_KEY, "担当なし", `<span class="mfNoAv">—</span>`)
     + `<div class="mfFoot"><button class="btn" id="mfClear">絞り込みを解除</button></div>`;
   panel.querySelectorAll("input[data-mf]").forEach(cb=>{
@@ -5036,7 +5072,7 @@ function pips(stage, aid, color){
   for(let i=0;i<STAGES.length;i++){
     const on = i<=stage;
     const cls = on ? " on" : "";
-    const style = on && color ? ` style="background:${color}"` : "";
+    const style = on && color ? ` style="background:${escAttr(color)}"` : "";
     h += aid
       ? `<span class="pip${cls}"${style} data-label="${esc(STAGES[i])}" onclick="event.stopPropagation();setStagePip('${aid}',${i})"></span>`
       : `<span class="pip${cls}"${style} data-label="${esc(STAGES[i])}"></span>`;
@@ -5080,7 +5116,7 @@ function renderSceneView(){
     block.dataset.sid = s.id;
     const rows = items.map(a=>`
       <tr class="st${a.stage}" data-aid="${a.id}" draggable="${isManualSort()}" onclick="openAssetModal('${a.id}')">
-        <td><span class="cat-chip" style="background:${cat(a.cat).color}">${esc(cat(a.cat).name)}</span></td>
+        <td><span class="cat-chip" style="background:${escAttr(cat(a.cat).color)}">${esc(cat(a.cat).name)}</span></td>
         <td>${sizeMark(a)}${prioFlag(a.priority)}${phaseChip(a)}${esc(a.name)}</td>
         <td>${memHTML(a, true)}</td>
         <td>${pips(a.stage, a.id, cat(a.cat).color)}<span class="status-label">${STAGES[a.stage]}</span></td>
@@ -5114,7 +5150,7 @@ function renderSceneView(){
     block.dataset.sid = ORPHAN_SID;
     const rows = orphans.map(a=>`
       <tr class="st${a.stage}" data-aid="${a.id}" draggable="${isManualSort()}" onclick="openAssetModal('${a.id}')">
-        <td><span class="cat-chip" style="background:${cat(a.cat).color}">${esc(cat(a.cat).name)}</span></td>
+        <td><span class="cat-chip" style="background:${escAttr(cat(a.cat).color)}">${esc(cat(a.cat).name)}</span></td>
         <td>${sizeMark(a)}${prioFlag(a.priority)}${phaseChip(a)}${esc(a.name)}</td>
         <td>${memHTML(a, true)}</td>
         <td>${pips(a.stage, a.id, cat(a.cat).color)}<span class="status-label">${STAGES[a.stage]}</span></td>
@@ -5250,10 +5286,10 @@ function renderKanban(){
       const ms = membersOf(a);
       const stack = avatarStack(ms);
       return `
-      <div class="kb-card st${a.stage}" draggable="${editMode}" data-id="${a.id}" data-scenes="${a.scenes.join(",")}" style="border-left-color:${cat(a.cat).color}" onclick="openAssetModal('${a.id}')">
+      <div class="kb-card st${a.stage}" draggable="${editMode}" data-id="${a.id}" data-scenes="${a.scenes.join(",")}" style="border-left-color:${escAttr(cat(a.cat).color)}" onclick="openAssetModal('${a.id}')">
         ${a.phase&&phaseChipOn()?`<div class="kb-phase">${esc(a.phase)}</div>`:""}
         <div class="kb-name">${prioFlag(a.priority)}<span class="t">${esc(a.name)}</span>${stack}</div>
-        <div class="kb-meta"><span class="cat-chip" style="background:${cat(a.cat).color}">${esc(cat(a.cat).name)}</span><span class="kb-sub"><span class="size-badge">${a.size}</span> ${a.scenes.length}${unitName()}</span></div>
+        <div class="kb-meta"><span class="cat-chip" style="background:${escAttr(cat(a.cat).color)}">${esc(cat(a.cat).name)}</span><span class="kb-sub"><span class="size-badge">${a.size}</span> ${a.scenes.length}${unitName()}</span></div>
       </div>`;}).join("");
     return `<div class="kb-col" data-stage="${si}"><h3>${st}<span class="n">${items.length}</span></h3>${cards}<button class="scene-add-row" onclick="openAssetModal(null, null, null, ${si})">＋ タスクを追加</button></div>`;
   }).join("") + `</div>`;
@@ -5322,8 +5358,8 @@ function renderSummary(){
     const t = items.reduce((s,a)=>s+pt(a),0);
     const d = items.filter(a=>a.stage===STAGES.length-1).reduce((s,a)=>s+pt(a),0);
     return `<div class="sum-row">
-      <span class="lbl"><span class="cat-chip" style="background:${c.color}">${esc(c.name)}</span></span>
-      <span class="bar"><i style="width:${t?d/t*100:0}%; background:${c.color}"></i></span>
+      <span class="lbl"><span class="cat-chip" style="background:${escAttr(c.color)}">${esc(c.name)}</span></span>
+      <span class="bar"><i style="width:${t?d/t*100:0}%; background:${escAttr(c.color)}"></i></span>
       <span class="val">${d} / ${t}pt ・ ${items.length}件</span></div>`;
   }).join("") || `<div class="sum-empty">カテゴリがまだありません</div>`;
 
@@ -5332,10 +5368,10 @@ function renderSummary(){
     if(!items.length) return "";
     const t = items.reduce((s,a)=>s+pt(a),0);
     const d = items.filter(a=>a.stage===STAGES.length-1).reduce((s,a)=>s+pt(a),0);
-    const av = m.icon ? `<img class="mem-av" src="${m.icon}">` : `<span class="mem-dot" style="background:${m.color}"></span>`;
+    const av = m.icon ? `<img class="mem-av" src="${escAttr(m.icon)}">` : `<span class="mem-dot" style="background:${escAttr(m.color)}"></span>`;
     return `<div class="sum-row">
       <span class="lbl">${av}${esc(m.name)}</span>
-      <span class="bar"><i style="width:${t?d/t*100:0}%; background:${m.color}"></i></span>
+      <span class="bar"><i style="width:${t?d/t*100:0}%; background:${escAttr(m.color)}"></i></span>
       <span class="val">${d} / ${t}pt ・ ${items.length}件</span></div>`;
   }).join("") || `<div class="sum-empty">担当者が割り当てられたタスクがまだありません</div>`;
 
@@ -5421,7 +5457,7 @@ let _aMemColor = PALETTE[0], _aMemIcon = null;
 
 function renderMemChips(){
   $("aMems").innerHTML = state.members.length
-    ? state.members.map(m=>`<span class="chip${_selMems.has(m.id)?" on":""}" data-mid="${m.id}">${m.icon?`<img class="chipIcon" src="${m.icon}">`:`<span class="cdot" style="background:${m.color}"></span>`}${esc(m.name)}</span>`).join("")
+    ? state.members.map(m=>`<span class="chip${_selMems.has(m.id)?" on":""}" data-mid="${m.id}">${m.icon?`<img class="chipIcon" src="${escAttr(m.icon)}">`:`<span class="cdot" style="background:${escAttr(m.color)}"></span>`}${esc(m.name)}</span>`).join("")
     : `<span class="none">まだメンバーが登録されていません。下の欄から追加できます。</span>`;
   $("aMems").querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{
     const id = ch.dataset.mid;
@@ -5432,7 +5468,7 @@ function renderMemChips(){
 /* カテゴリはマトリクスの行グループなので単一選択(クリックで切替) */
 function renderCatChips(){
   $("aCats").innerHTML = state.cats.map(c=>
-    `<span class="chip${_selCat===c.id?" on":""}" data-cid="${c.id}"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join("");
+    `<span class="chip${_selCat===c.id?" on":""}" data-cid="${c.id}"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join("");
   $("aCats").querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{
     _selCat = ch.dataset.cid;
     renderCatChips();
@@ -5440,7 +5476,7 @@ function renderCatChips(){
 }
 function renderMemPalRow(){
   $("aMemColorDot").style.background = _aMemColor;
-  $("aMemPalRow").innerHTML = PALETTE.map(c=>`<div class="sw${c===_aMemColor?" on":""}" data-c="${c}" style="background:${c}"></div>`).join("")
+  $("aMemPalRow").innerHTML = PALETTE.map(c=>`<div class="sw${c===_aMemColor?" on":""}" data-c="${c}" style="background:${escAttr(c)}"></div>`).join("")
     + `<input type="color" id="aMemColorCustom" value="${_aMemColor}" title="カスタム色"><span class="plbl">カスタム</span>`;
   $("aMemPalRow").querySelectorAll(".sw").forEach(sw=>sw.onclick=()=>{_aMemColor=sw.dataset.c; renderMemPalRow();});
   $("aMemColorCustom").addEventListener("input", ()=>{
@@ -5494,7 +5530,7 @@ $("aMemColorDot").onclick = ()=>{
 $("aMemAvBtn").onclick = ()=>{
   _avFileCallback = (dataUrl,key)=>{
     _aMemIcon = dataUrl;
-    $("aMemAvBtn").innerHTML = `<img src="${dataUrl}">`;
+    $("aMemAvBtn").innerHTML = `<img src="${escAttr(dataUrl)}">`;
     if(key){ _aMemColor = key; renderMemPalRow(); } /* アイコンから拾ったキーカラーをそのまま新規メンバーの色にする */
   };
   $("avFile").click();
@@ -5586,8 +5622,8 @@ function renderTaskPreview(){
   else { days = "日程未定"; }
   const av = ms.length
     ? `<span class="pvAv">${ms.slice(0,3).map(m=>m.icon
-        ? `<img src="${m.icon}" alt="">`
-        : `<span class="cdot" style="background:${m.color}"></span>`).join("")}</span>`
+        ? `<img src="${escAttr(m.icon)}" alt="">`
+        : `<span class="cdot" style="background:${escAttr(m.color)}"></span>`).join("")}</span>`
     : "";
   bar.innerHTML =
     `<span class="pvProg" style="width:${Math.round((selStage/3)*100)}%"></span>`
@@ -5595,7 +5631,7 @@ function renderTaskPreview(){
     + (selPrio >= 2 ? `<span class="pvFlag imp${selPrio}">&#9873;</span>` : "")
     + `<span class="pvSz">${selSize}</span>`
     + `<span class="pvName">${esc($("aName").value || "(名称未設定)")}</span>`
-    + `<span class="pvCat"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>`
+    + `<span class="pvCat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`
     + `<span class="pvDays">${days}</span>`;
 }
 let selStage = 0;
@@ -5746,15 +5782,15 @@ function openMembersModal(){
   const list = state.members.map((m,i)=>`
     <div class="memItem" draggable="true" data-mi="${i}">
       <span class="memGrip" title="ドラッグで並び替え">⠿</span>
-      <div class="mAv" data-av="${i}" title="クリックでアイコン画像を設定">${m.icon?`<img src="${m.icon}">`:"＋"}</div>
-      <div class="dot" style="background:${m.color}" data-i="${i}" title="クリックで色を選択"></div>
+      <div class="mAv" data-av="${i}" title="クリックでアイコン画像を設定">${m.icon?`<img src="${escAttr(m.icon)}">`:"＋"}</div>
+      <div class="dot" style="background:${escAttr(m.color)}" data-i="${i}" title="クリックで色を選択"></div>
       ${_memRen===i
         ? `<input id="memRen" value="${esc(m.name)}" style="flex:1;min-width:0">`
         : `<span data-mrn="${i}" style="cursor:text;flex:1" title="クリックで名前を変更">${esc(m.name)}</span>`}
       ${m.icon?`<button class="mini" data-rmav="${i}">画像削除</button>`:""}
       <button data-del="${i}" title="メンバーを削除">✕</button>
       ${_palOpen===i?`<div class="palRow">
-        ${PALETTE.map(c=>`<div class="sw${c===m.color?" on":""}" data-c="${c}" data-m="${i}" style="background:${c}" title="${c}"></div>`).join("")}
+        ${PALETTE.map(c=>`<div class="sw${c===m.color?" on":""}" data-c="${c}" data-m="${i}" style="background:${escAttr(c)}" title="${c}"></div>`).join("")}
         <input type="color" value="${m.color}" data-cc="${i}" title="カスタム色">
         <span class="plbl">カスタム</span>
       </div>`:""}
@@ -6003,14 +6039,14 @@ function resolveColor(c){
 function openCatsModal(){
   const list = state.cats.map((c,i)=>`
     <div class="memItem">
-      <div class="dot" style="background:${c.color}" data-ci="${i}" title="クリックで色を選択"></div>
+      <div class="dot" style="background:${escAttr(c.color)}" data-ci="${i}" title="クリックで色を選択"></div>
       ${_catRen===i
         ? `<input id="catRen" value="${esc(c.name)}" style="flex:1">`
         : `<span data-crn="${i}" style="cursor:text" title="クリックで名前を変更">${esc(c.name)}</span>`}
       <span style="flex:none;font-size:10px;color:var(--faint)">${state.tasks.filter(a=>a.cat===c.id).length}件</span>
       <button data-cdel="${i}" title="カテゴリを削除">✕</button>
       ${_catPal===i?`<div class="palRow">
-        ${PALETTE.map(cc=>`<div class="sw${cc===c.color?" on":""}" data-c="${cc}" data-m="${i}" style="background:${cc}"></div>`).join("")}
+        ${PALETTE.map(cc=>`<div class="sw${cc===c.color?" on":""}" data-c="${cc}" data-m="${i}" style="background:${escAttr(cc)}"></div>`).join("")}
         <input type="color" value="${resolveColor(c.color)}" data-cc="${i}" title="カスタム色">
         <span class="plbl">カスタム</span>
       </div>`:""}
@@ -6518,7 +6554,7 @@ function readHeaderImageFile(f){
 }
 function renderTImgPrev(){
   $("tImgPrev").innerHTML = state.headerImg
-    ? `<img src="${state.headerImg}" style="width:100%;height:100%;object-fit:cover">`
+    ? `<img src="${escAttr(state.headerImg)}" style="width:100%;height:100%;object-fit:cover">`
     : `<span style="font-size:11px;color:var(--faint)">画像未設定</span>`;
   $("tImgDel").style.display = state.headerImg ? "" : "none";
 }
@@ -7199,8 +7235,8 @@ function renderMe(){
   const m = state.members.find(x=>x.name===nm);
   box.hidden = false;
   const face = m
-    ? (m.icon ? `<img class="pzAv" src="${m.icon}" alt="">`
-              : `<span class="pzAv pzDot" style="background:${m.color}">${esc(m.name.slice(0,1))}</span>`)
+    ? (m.icon ? `<img class="pzAv" src="${escAttr(m.icon)}" alt="">`
+              : `<span class="pzAv pzDot" style="background:${escAttr(m.color)}">${esc(m.name.slice(0,1))}</span>`)
     : `<span class="pzAv pzUnknown">?</span>`;
   box.innerHTML = `<span class="meSep"></span>${face}<span class="meNm">${esc(nm || (syncCfg && syncCfg.guest ? "ゲスト" : "名前を選ぶ"))}</span>`;
 }
@@ -7215,8 +7251,8 @@ function openWhoAmI(){
   $("whoGrid").innerHTML = state.members.length
     ? state.members.map(m=>`
         <button type="button" class="whoCard${m.name===cur?" on":""}" data-who="${esc(m.name)}">
-          ${m.icon ? `<img src="${m.icon}" alt="">`
-                   : `<span class="whoDot" style="background:${m.color}">${esc(m.name.slice(0,1))}</span>`}
+          ${m.icon ? `<img src="${escAttr(m.icon)}" alt="">`
+                   : `<span class="whoDot" style="background:${escAttr(m.color)}">${esc(m.name.slice(0,1))}</span>`}
           <span class="whoNm">${esc(m.name)}</span>
         </button>`).join("")
     : `<div class="hint" style="grid-column:1/-1">まだメンバーがいません。下の欄から追加してください。</div>`;
@@ -7657,7 +7693,7 @@ function renderUnscheduled(){
        ガントは既に色が多いので、塗りつぶしのチップは使わない */
     return `<div class="usChip" data-tid="${t.id}" title="${esc(t.name)}(クリックで編集)">
        ${av}<span class="size-badge">${t.size}</span><span class="nm">${esc(t.name)}</span>
-       <span class="catTag"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>
+       <span class="catTag"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>
      </div>`;
   }).join("");
   list.querySelectorAll(".usChip").forEach(el=>{
@@ -7833,7 +7869,7 @@ function showPlaceGhost(left, width, top, height, t, startIso, len){
     ? avatarStack(ms, {cls: "bavstack", title: false, max: 3}) : "";
   const imp = t.priority || 1;
   const bcat = (wide && cats.length)
-    ? cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join("")
+    ? cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join("")
     : "";
   _placeGhost.innerHTML =
     `<div class="h l"></div><span class="blabel">${avImgs}`
@@ -8424,7 +8460,7 @@ function wbShow(){ wbFit(); wbRenderCount(); }
   const pens = $("wbPens");
   if(!pens) return;
   pens.innerHTML = WB_COLORS.map((c,i)=>
-    `<button type="button" data-c="${c}" class="${i?"":"on"}" style="background:${c}" title="ペンの色"></button>`).join("");
+    `<button type="button" data-c="${c}" class="${i?"":"on"}" style="background:${escAttr(c)}" title="ペンの色"></button>`).join("");
   pens.addEventListener("click", e=>{
     const b = e.target.closest("button[data-c]");
     if(!b) return;
@@ -9409,8 +9445,8 @@ function renderCalendar(){
       const msIcon=e.isMs?`<span class="calEvDia"></span>`:"";
       /* 重要度の旗。ガントのバーと同じ印を出す(片方にしか無いと、同じものに見えない) */
       const flag=(!e.isMs&&(e.imp||1)>=2)?`<span class="calEvFlag imp${e.imp}">&#9873;</span>`:"";
-      const avIcon=e.mem?`<span class="calEvAv">${e.mem.icon?`<img src="${e.mem.icon}" alt="">`:`<span class="calEvDot" style="background:${e.mem.color}"></span>`}</span>`:"";
-      const catDots=e.cats.length?`<span class="calEvCats">${e.cats.slice(0,3).map(c=>`<span class="calEvCatDot" style="background:${c.color}"></span>`).join("")}</span>`:"";
+      const avIcon=e.mem?`<span class="calEvAv">${e.mem.icon?`<img src="${escAttr(e.mem.icon)}" alt="">`:`<span class="calEvDot" style="background:${escAttr(e.mem.color)}"></span>`}</span>`:"";
+      const catDots=e.cats.length?`<span class="calEvCats">${e.cats.slice(0,3).map(c=>`<span class="calEvCatDot" style="background:${escAttr(c.color)}"></span>`).join("")}</span>`:"";
       bar.innerHTML=`${msIcon}${avIcon}${flag}<span class="calEvName">${esc(e.name)}</span>${catDots}`;
       const catNames=e.cats.map(c=>c.name).join("/");
       bar.title=`${e.name}${catNames?` [${catNames}]`:""}${e.mem?`  担当: ${e.mem.name}`:""}`;
@@ -10302,7 +10338,7 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   const l=document.createElement("div");l.className="lrow"+(t.phase?"":" noPhase");
   l.dataset.tid=t.id;
   const noasg=!mems.length&&t.noAsg;
-  const avHtml=x=>`<span class="avs">${x.icon?`<img src="${x.icon}" alt="">`:`<span class="dot" style="background:${x.color}"></span>`}</span>`;
+  const avHtml=x=>`<span class="avs">${x.icon?`<img src="${escAttr(x.icon)}" alt="">`:`<span class="dot" style="background:${escAttr(x.color)}"></span>`}</span>`;
   /* 担当はアイコンだけ表示し、名前はマウスオーバー(title)で出す(タスクボードのメンバー表示に合わせる) */
   let asgInner="",asgTitle="";
   if(!noasg){
@@ -10316,7 +10352,7 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
     }
   }
   const cats=catsOf(t);
-  const catHtml=cats.slice(0,2).map(c=>`<span class="catTag" title="カテゴリ: ${esc(c.name)}"><span class="cdot" style="background:${c.color}"></span><span class="catName">${esc(c.name)}</span></span>`).join("")+
+  const catHtml=cats.slice(0,2).map(c=>`<span class="catTag" title="カテゴリ: ${esc(c.name)}"><span class="cdot" style="background:${escAttr(c.color)}"></span><span class="catName">${esc(c.name)}</span></span>`).join("")+
     (cats.length>2?`<span class="catTag">+${cats.length-2}</span>`:"");
   /* 節目のタスクは作業量も旗も出さない。代わりに、その場所へ重要度の色の◆を置く
      (右のバーと同じ印なので、左右どちらを見ても節目だと分かる) */
@@ -10424,11 +10460,11 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   const dayChipTxt=`${days}日間`;
   /* バーが短いときは名前(+カテゴリ)をバー外に表示してはみ出しでも読めるように(従来通り・フリップあり)。
      担当アイコンも、バー内に収まらない(=wideでない)場合はバー内に残さず一緒に外へ出す */
-  const outAvHtml=(!wide&&avMems.length>0)?`<span class="outAv">${avMems.map(x=>x.icon?`<img src="${x.icon}" alt="">`:`<span class="cdot" style="background:${x.color}"></span>`).join("")}</span>`:"";
+  const outAvHtml=(!wide&&avMems.length>0)?`<span class="outAv">${avMems.map(x=>x.icon?`<img src="${escAttr(x.icon)}" alt="">`:`<span class="cdot" style="background:${escAttr(x.color)}"></span>`).join("")}</span>`:"";
   const outAvSize=barH-8; /* バー内にあった時(.bavstack img)と同じ大きさ */
   const outAvW=outAvHtml?(outAvSize+(avMems.length-1)*(outAvSize-6)+5):0;
   /* カテゴリも、バー内にあった時と同じ.bcatチップの見た目で表示する */
-  const outBcat=(!wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join(""):"";
+  const outBcat=(!wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join(""):"";
   const outBcatW=outBcat?cats.reduce((sum,c)=>sum+Math.min(tw(c.name,'600 9px '+FS)+19,90)+5,0):0;
   const outHtml=outAvHtml+(wide?"":`${asMs?"":`<span class='bsz outSz'>${t.size||'M'}</span>${imp>=2?`<span class='bflag outFlag imp${imp}'>&#9873;</span>`:''}`}<b class="on">${esc(t.name)}</b>`)+outBcat;
   const outW=outAvW+outBcatW+(wide?0:tw(t.name,'11px '+FS)+6+(asMs?0:22)); /* +22はバー外に出したLMSバッジのぶん */
@@ -10452,7 +10488,7 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   const flip=(s*dayW+barW+outOffR+outW>tW)&&(s*dayW>outOffL+outW);
   const outStyle=flip?`left:auto;right:calc(100% + ${outOffL}px)`:`left:calc(100% + ${outOffR}px)`;
   /* カテゴリは「+N」に畳まず、複数あれば1つずつチップとして並べて表示する */
-  const bcat=(wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join(""):"";
+  const bcat=(wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join(""):"";
   const avImgs=(hasav&&wide)?avatarStack(avMems,{cls:"bavstack",title:false,max:avMems.length}):"";
   /* アイコン・名前・カテゴリは1つのsticky塊としてまとめ、横スクロール時も一緒に左端へ追従させる */
   const blabel=`<span class="blabel">${avImgs}${wide?`<span class='bsz'>${t.size||'M'}</span>`:''}${wide&&imp>=2?`<span class='bflag imp${imp}'>&#9873;</span>`:''}${wide?`<span class="lbl">${esc(t.name)}</span>`:""}${bcat}</span>`;
