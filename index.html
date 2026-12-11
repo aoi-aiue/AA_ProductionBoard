@@ -3181,7 +3181,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.12.11-e9c63be";
+const APP_VERSION = "2026.12.11-a79f8a6";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -10850,8 +10850,13 @@ function attachDrag(bar,t,r,l){
     if(canReorder){
       const lbody=$("#lbody");
       vEls=[...lbody.querySelectorAll(".lrow.phase,.lrow[data-tid]")];
+      /* 閉じたフェイズの中の行は、見た目は消えていても高さを持ったまま下へ張り出している。
+         当たり判定に残すと、その下のどこに落としても閉じたフェイズに吸い込まれ、
+         入った先が畳まれているので「タスクが消えた」ようにしか見えない(実際に報告があった)。
+         並び順の配列(vV)からは外せない(外すと data.tasks への書き戻しで本当に消える)ので、
+         hidden の印だけ付けて、当たり判定の側でだけ飛ばす */
       vItems=vEls.map(el=>el.dataset.tid
-        ?{type:"task",t:data.tasks.find(x=>x.id===el.dataset.tid),el}
+        ?{type:"task",t:data.tasks.find(x=>x.id===el.dataset.tid),el,hidden:!!el.closest(".taskGroupWrap.collapsed")}
         :{type:"head",phase:el.dataset.phase||"",el});
       vV=vItems.filter(i=>i.type==="task").map(i=>i.t);
       const vIds=groupMode?[...selectedTaskIds]:[t.id];
@@ -10941,6 +10946,7 @@ function attachDrag(bar,t,r,l){
               curPhase=it.phase;
               if(y<rc.bottom){slot=cnt;slotPhase=it.phase;indY=ganttTop(it.el,"bottom");done=true;break;}
             }else{
+              if(it.hidden){cnt++;continue;} /* 閉じたフェイズの中の行は狙えない(位置だけは数える) */
               if(y<mid){slot=cnt;slotPhase=curPhase;indY=ganttTop(it.el);done=true;break;}
               cnt++;
             }
@@ -11111,8 +11117,9 @@ function startReorder(ev,task){
   const dup=ev.altKey&&!groupMode; /* Alt(Option)+ドラッグ = ドロップ位置に複製(単体のときのみ) */
   const lbody=$("#lbody");
   const els=[...lbody.querySelectorAll(".lrow.phase,.lrow[data-tid]")];
+  /* 閉じたフェイズの中の行を当たり判定から外す理由はバー側と同じ(上のコメント参照) */
   const items=els.map(el=>el.dataset.tid
-    ?{type:"task",t:data.tasks.find(x=>x.id===el.dataset.tid),el}
+    ?{type:"task",t:data.tasks.find(x=>x.id===el.dataset.tid),el,hidden:!!el.closest(".taskGroupWrap.collapsed")}
     :{type:"head",phase:el.dataset.phase||"",el});
   const V=items.filter(i=>i.type==="task").map(i=>i.t);
   const dragEls=(groupMode?[...selectedTaskIds]:[task.id]).map(id=>els.find(el=>el.dataset.tid===id)).filter(Boolean);
@@ -11140,6 +11147,7 @@ function startReorder(ev,task){
         curPhase=it.phase;
         if(y<rc.bottom){slot=cnt;slotPhase=it.phase;indY=ganttTop(it.el,"bottom");done=true;break;}
       }else{
+        if(it.hidden){cnt++;continue;} /* 閉じたフェイズの中の行は狙えない(位置だけは数える) */
         if(y<mid){slot=cnt;slotPhase=curPhase;indY=ganttTop(it.el);done=true;break;}
         cnt++;
       }
