@@ -3181,7 +3181,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.12.11-2f639a5";
+const APP_VERSION = "2026.12.11-e9c63be";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -11040,6 +11040,7 @@ function attachDrag(bar,t,r,l){
             arr.splice(ins,0,...selInOrder);
             selInOrder.forEach(x=>{x.phase=slotPhase;});
             data.tasks=arr;
+            revealPhase(slotPhase);
           }
           scheduleSave();render();
         }
@@ -11067,6 +11068,7 @@ function attachDrag(bar,t,r,l){
           t.phase=slotPhase;
           arr.splice(ins,0,t);
           data.tasks=arr;
+          revealPhase(slotPhase);
         }
         scheduleSave();render();
         /* 1日にした瞬間だけ、節目にするか小さく尋ねる。押さなければただの1日タスクのまま */
@@ -11089,6 +11091,14 @@ function pairOfPhase(lp){
   const lps=[...$("#lbody").querySelectorAll(".lrow.phase")];
   const rps=[...$("#rinner").querySelectorAll(".rrow.phase")];
   return rps[lps.indexOf(lp)]||null;
+}
+/* 閉じているフェイズへ落としたとき、そのフェイズを開く。
+   開かないと行が畳まれた中に入ったままで、本人からは「タスクが消えた」ようにしか見えない
+   (データは残っているのに消えたと誤解される。実際に報告があった) */
+function revealPhase(ph){
+  const list=data.ui?.collapsedPhases||[];
+  if(!ph||!list.includes(ph))return;
+  data.ui={...(data.ui||{}),collapsedPhases:list.filter(p=>p!==ph)};
 }
 function ganttTop(el,edge){ /* #gantt基準のY座標 */
   const gr=$("#gantt").getBoundingClientRect();
@@ -11176,6 +11186,7 @@ function startReorder(ev,task){
       arr.splice(ins,0,task);
       data.tasks=arr;
     }
+    revealPhase(slotPhase);
     scheduleSave();render();
   };
   document.addEventListener("mousemove",mm);
