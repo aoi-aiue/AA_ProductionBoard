@@ -3181,7 +3181,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.12.11-a79f8a6";
+const APP_VERSION = "2026.12.11-029578e";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -10117,8 +10117,12 @@ function render(){
         }
         const ms=dayIdx(r,minStart),me=dayIdx(r,maxEnd);
         const barLeftPx=ms*dayW,barWidthPx=Math.max((me-ms+1)*dayW-2,12);
-        /* ラベル(フェイズ名)の幅をあらかじめ測って、バーを「左線 - 文字 - 右線」に分割する位置を決める */
-        const labelW=tw(g.phase,`700 11px ${FS}`);
+        /* ラベル(フェイズ名)の幅をあらかじめ測って、バーを「左線 - 文字 - 右線」に分割する位置を決める。
+           .phaseSummaryLabel は letter-spacing:.03em(=0.33px/字)を持つが、canvasのmeasureTextは
+           字間を含まない。足さないと長い名前ほど幅が足りず、右の線が文字に食い込む
+           (24文字で7.9px不足し、隙間6pxを食いつぶして重なった) */
+        const LS=11*0.03;
+        const labelW=tw(g.phase,`700 11px ${FS}`)+LS*[...g.phase].length;
         const labelLeft=barLeftPx+14;
         const gap=6;
         const seg1W=Math.max(labelLeft-gap-barLeftPx,0); /* 左側の線(始点〜文字の手前) */
