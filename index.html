@@ -1280,6 +1280,11 @@ body[data-view="scene"] .taskListOnly,
 body[data-view="kanban"] .taskListOnly{display:flex}
 #btnPhaseChip{font-size:10.5px;height:24px;padding:0 11px;display:flex;align-items:center;box-sizing:border-box}
 #btnPhaseChip.on{background:var(--text);color:var(--bg)}
+/* ガントの「担当」「作業量」表示トグル。押している=表示中(フェイズ表示ボタンと同じ見た目) */
+#btnShowAv,#btnShowSz{font-size:10.5px;height:24px;padding:0 10px;display:flex;align-items:center;box-sizing:border-box}
+#btnShowAv.on,#btnShowSz.on{background:var(--text);color:var(--bg)}
+/* 担当を隠しているときは、担当列の幅を変えるつまみも出さない */
+body.noGanttAv #view-gantt #resAsg{display:none}
 /* 切っている間は札そのものを出さない */
 body.noPhaseChip .phase-chip,body.noPhaseChip .kb-phase{display:none}
 /* ================= ホワイトボード(一時的なメモ書き) ================= */
@@ -2275,6 +2280,10 @@ body.locked #view-gantt .phToggle{cursor:pointer}
       <button id="dayWReset" class="stepReset" title="標準(20px)に戻す">↺</button>
     </div>
     <button class="btn solid chartOnly" id="btnFit" title="1画面に全体を収めて表示します。この間はドラッグでの編集ができません">全体表示</button>
+    <div class="sep chartOnly"></div>
+    <span class="chartOnly segLabel">表示</span>
+    <button class="btn solid chartOnly" id="btnShowAv" title="担当アイコンを表示するかどうかを切り替えます">担当</button>
+    <button class="btn solid chartOnly" id="btnShowSz" title="作業量(S/M/L)のバッジを表示するかどうかを切り替えます">作業量</button>
     <div class="sep"></div>
     <button class="btn solid" id="btnCalView" title="月ごとのカレンダーで見ます">カレンダー表示</button>
   </div>
@@ -3172,7 +3181,7 @@ const membersOf = a => (a.memberIds||[]).map(id=>member(id)).filter(Boolean);
    localStorageが使えない環境(Claude.aiのArtifactプレビュー等)でも壊れないよう、全体をtry/catchで囲む */
 /* 公開時に deploy.sh が日付+コミットに書き換える。開発中は "dev" のまま。
    「相手が古い版を開いたままになっていないか」を判断するために使う */
-const APP_VERSION = "2026.09.11-10bda76";
+const APP_VERSION = "2026.12.11-2f639a5";
 /* ================= プロジェクトの区画(タブごとに別プロジェクトを開くための仕組み) =================
    URL の ?p=xxx を「区画(スロット)」として扱い、保存キーの末尾に付ける。
    こうするとタブAとタブBが別の場所に保存するので、同時に開いたまま干渉しない。
@@ -5055,6 +5064,29 @@ function syncPhaseChipBtn(){
 $("btnPhaseChip").onclick = ()=>{
   state.ui = {...(state.ui||{}), phaseChip: !phaseChipOn()};
   syncPhaseChipBtn();
+  scheduleSave();
+  renderAll();
+};
+/* ガントの担当アイコン・作業量バッジの表示切替。
+   メンバー欄を案件名などに流用している使い方だと、アイコンやLMSが邪魔になることがあるため。
+   既定はどちらも表示(=設定が無ければ true)。ガントだけに効き、他のビューは変えない */
+function ganttAvOn(){ return !(state.ui && state.ui.ganttAv === false); }
+function ganttSzOn(){ return !(state.ui && state.ui.ganttSz === false); }
+function syncGanttDispBtns(){
+  const a = $("btnShowAv"), z = $("btnShowSz");
+  if(a) a.classList.toggle("on", ganttAvOn());
+  if(z) z.classList.toggle("on", ganttSzOn());
+  document.body.classList.toggle("noGanttAv", !ganttAvOn());
+}
+$("btnShowAv").onclick = ()=>{
+  state.ui = {...(state.ui||{}), ganttAv: !ganttAvOn()};
+  syncGanttDispBtns();
+  scheduleSave();
+  renderAll();
+};
+$("btnShowSz").onclick = ()=>{
+  state.ui = {...(state.ui||{}), ganttSz: !ganttSzOn()};
+  syncGanttDispBtns();
   scheduleSave();
   renderAll();
 };
@@ -7608,6 +7640,7 @@ function renderAll(){
   scheduleSave();
   applyTitleBar();
   syncPhaseChipBtn();
+  syncGanttDispBtns();
   const rt = totalRuntime();
   const hasOpenEnd = state.scenes.some(s=>!durSec(s.dur));
   /* 基準日(本番日/納品日)までのカウントダウン。旧ガントのヘッダー表示をここに持ってきた */
@@ -7865,7 +7898,7 @@ function showPlaceGhost(left, width, top, height, t, startIso, len){
   _placeGhost.style.color = paint.fg;
   /* 中身も本物と同じ組み立て(.blabel に アバター → LMS → 旗 → 名前 → カテゴリ) */
   const wide = w >= barH + 16 + 60;
-  const avImgs = (ms.length && wide)
+  const avImgs = (ms.length && wide && ganttAvOn())
     ? avatarStack(ms, {cls: "bavstack", title: false, max: 3}) : "";
   const imp = t.priority || 1;
   const bcat = (wide && cats.length)
@@ -7873,7 +7906,7 @@ function showPlaceGhost(left, width, top, height, t, startIso, len){
     : "";
   _placeGhost.innerHTML =
     `<div class="h l"></div><span class="blabel">${avImgs}`
-    + (wide ? `<span class="bsz">${t.size||"M"}</span>` : "")
+    + (wide && ganttSzOn() ? `<span class="bsz">${t.size||"M"}</span>` : "")
     + (imp>=2 ? `<span class="bflag imp${imp}">&#9873;</span>` : "")
     + (wide ? `<span class="lbl">${esc(t.name)}</span>` : "")
     + `${bcat}</span><div class="h r"></div>`
@@ -9307,7 +9340,13 @@ function pairHover(l,rr){
 function applyAutoCols(){
   const rt=document.documentElement.style;
   const avL=(DENS[data?.ui?.density]||DENS.m).av;
-  if(!data.ui?.asgW){
+  /* 担当を隠しているときは列ごと畳む。手で広げた幅(data.ui.asgW)は消さず、
+     表示に戻したときにそのまま復帰させる */
+  if(!ganttAvOn()){
+    rt.setProperty("--asgW","0px");
+  }else if(data.ui?.asgW){
+    rt.setProperty("--asgW",data.ui.asgW+"px");
+  }else{
     /* 担当はアイコンのみ表示(名前はマウスオーバー)。名前幅ではなく、重なるアバターの数で幅を決める */
     let maxN=1;
     for(const t of data.tasks){const n=membersOf(t).length;if(n>maxN)maxN=n;}
@@ -9325,7 +9364,7 @@ function applyAutoCols(){
     for(const p of data.phases)nameW=Math.max(nameW,tw(p,'700 13.5px '+FS)+18);
     const asgW=parseInt(getComputedStyle(document.documentElement).getPropertyValue("--asgW"))||24;
     /* 内訳: 左padding16 + グリップ12 + gap10 + タスク名 + gap10 + 担当列 + 右padding6 + 余白6 */
-    const total=16+12+10+26+Math.ceil(nameW)+10+asgW+6+10; /* 26 は作業量(LMS)バッジのぶん */
+    const total=16+12+10+(ganttSzOn()?26:0)+Math.ceil(nameW)+10+asgW+6+10; /* 26 は作業量(LMS)バッジのぶん */
     rt.setProperty("--leftW",Math.min(Math.max(total,380),620)+"px");
   }
 }
@@ -10358,10 +10397,10 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
      (右のバーと同じ印なので、左右どちらを見ても節目だと分かる) */
   const lMark=asMs
     ?`<span class="gdia imp${t.imp||1}" title="マイルストーン"></span>`
-    :`<span class="size-badge gsz">${t.size||"M"}</span>${(t.imp||1)>=2?`<span class='lflag imp${t.imp}'>&#9873;</span>`:''}`;
+    :`${ganttSzOn()?`<span class="size-badge gsz">${t.size||"M"}</span>`:""}${(t.imp||1)>=2?`<span class='lflag imp${t.imp}'>&#9873;</span>`:''}`;
   l.innerHTML=`<span class="grip" title="ドラッグで並び替え">⠿</span><span class="tnameWrap"><span class="tdot"></span>${lMark}<span class="taskName">${esc(t.name)}</span></span>`+
     catHtml+
-    `<span class="asg"${asgTitle?` title="${esc(asgTitle)}"`:""}>${asgInner}</span>`;
+    (ganttAvOn()?`<span class="asg"${asgTitle?` title="${esc(asgTitle)}"`:""}>${asgInner}</span>`:"");
   /* 行のどこを掴んでも良いようにする: 動かさず短く離せば編集、動かすか長押しすればそのままドラッグ(並び替え)開始。
      グリップ(⠿)自体は従来通り即ドラッグの専用ハンドラを別途持つ */
   l.addEventListener("mousedown",e=>{
@@ -10445,7 +10484,7 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   bar.title=`${esc(t.name)}${cats.length?` [${cats.map(c=>esc(c.name)).join("/")}]`:""}${mems.length?`  担当: ${mems.map(x=>esc(x.name)).join("・")}`:""}  ${dateRangeStr}`;
   const barH=(DENS[data?.ui?.density]||DENS.m).bar;
   const avMems=mems.slice(0,3);
-  const hasav=avMems.length>0&&barW>=barH+16;
+  const hasav=ganttAvOn()&&avMems.length>0&&barW>=barH+16;
   /* 「バーの中に名前を収めるか、外に出すか」は日数×dayWの固定しきい値ではなく、実際の名前の文字幅を測って判定する。
      そうしないと、しきい値は超えていても実際の名前が長くて中で見切れる(省略記号も出ず切れて見える)ケースが起きるため */
   const nameW=tw(t.name,"11px "+FS);
@@ -10460,14 +10499,15 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   const dayChipTxt=`${days}日間`;
   /* バーが短いときは名前(+カテゴリ)をバー外に表示してはみ出しでも読めるように(従来通り・フリップあり)。
      担当アイコンも、バー内に収まらない(=wideでない)場合はバー内に残さず一緒に外へ出す */
-  const outAvHtml=(!wide&&avMems.length>0)?`<span class="outAv">${avMems.map(x=>x.icon?`<img src="${escAttr(x.icon)}" alt="">`:`<span class="cdot" style="background:${escAttr(x.color)}"></span>`).join("")}</span>`:"";
+  const outAvHtml=(!wide&&ganttAvOn()&&avMems.length>0)?`<span class="outAv">${avMems.map(x=>x.icon?`<img src="${escAttr(x.icon)}" alt="">`:`<span class="cdot" style="background:${escAttr(x.color)}"></span>`).join("")}</span>`:"";
   const outAvSize=barH-8; /* バー内にあった時(.bavstack img)と同じ大きさ */
   const outAvW=outAvHtml?(outAvSize+(avMems.length-1)*(outAvSize-6)+5):0;
   /* カテゴリも、バー内にあった時と同じ.bcatチップの見た目で表示する */
   const outBcat=(!wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join(""):"";
   const outBcatW=outBcat?cats.reduce((sum,c)=>sum+Math.min(tw(c.name,'600 9px '+FS)+19,90)+5,0):0;
-  const outHtml=outAvHtml+(wide?"":`${asMs?"":`<span class='bsz outSz'>${t.size||'M'}</span>${imp>=2?`<span class='bflag outFlag imp${imp}'>&#9873;</span>`:''}`}<b class="on">${esc(t.name)}</b>`)+outBcat;
-  const outW=outAvW+outBcatW+(wide?0:tw(t.name,'11px '+FS)+6+(asMs?0:22)); /* +22はバー外に出したLMSバッジのぶん */
+  const outSzHtml=(asMs||!ganttSzOn())?"":`<span class='bsz outSz'>${t.size||'M'}</span>`;
+  const outHtml=outAvHtml+(wide?"":`${outSzHtml}${asMs?"":`${imp>=2?`<span class='bflag outFlag imp${imp}'>&#9873;</span>`:''}`}<b class="on">${esc(t.name)}</b>`)+outBcat;
+  const outW=outAvW+outBcatW+(wide?0:tw(t.name,'11px '+FS)+6+(outSzHtml?22:0)); /* +22はバー外に出したLMSバッジのぶん */
   /* 開始日・終了日は、バーの広さや名前を外に出すかどうかに関わらず、常に左右に振り分けて表示する。
      1日のタスクは開始日と終了日が同じで、左右に同じ日付が並んだうえ右側が長くはみ出して見えるため、
      日付は左に1つだけ出し、右側は日数チップだけにする */
@@ -10491,7 +10531,7 @@ function addTaskRow(t,r,tW,lbody,rinner,nDays,phaseGroups,dimPast){
   const bcat=(wide&&cats.length)?cats.map(c=>`<span class="bcat"><span class="cdot" style="background:${escAttr(c.color)}"></span>${esc(c.name)}</span>`).join(""):"";
   const avImgs=(hasav&&wide)?avatarStack(avMems,{cls:"bavstack",title:false,max:avMems.length}):"";
   /* アイコン・名前・カテゴリは1つのsticky塊としてまとめ、横スクロール時も一緒に左端へ追従させる */
-  const blabel=`<span class="blabel">${avImgs}${wide?`<span class='bsz'>${t.size||'M'}</span>`:''}${wide&&imp>=2?`<span class='bflag imp${imp}'>&#9873;</span>`:''}${wide?`<span class="lbl">${esc(t.name)}</span>`:""}${bcat}</span>`;
+  const blabel=`<span class="blabel">${avImgs}${wide&&ganttSzOn()?`<span class='bsz'>${t.size||'M'}</span>`:''}${wide&&imp>=2?`<span class='bflag imp${imp}'>&#9873;</span>`:''}${wide?`<span class="lbl">${esc(t.name)}</span>`:""}${bcat}</span>`;
   bar.innerHTML=`<div class="h l"></div>${blabel}<div class="h r"></div>`+`<span class='bprog' style='width:${Math.round(((t.stage||0)/3)*100)}%'></span>`+edgeDates+
     (wide?"":`<span class="out${flip?" flip":""}" style="${outStyle}">${outHtml}</span>`);
   if(dimPast){
